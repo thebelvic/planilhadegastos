@@ -134,6 +134,15 @@ input,select,textarea,button{font-family:'DM Sans',sans-serif;}
     </div>
   </div>
   <div class="hdr-sep"></div>
+  <div style="position:relative;">
+    <button class="hdr-btn btn-ghost" id="moedaBtn" onclick="toggleMoedaMenu()" style="gap:6px;min-width:110px;justify-content:center;">
+      <span id="moedaFlag">🇧🇷</span>
+      <span id="moedaLabel">Real (R$)</span>
+    </button>
+    <div id="moedaMenu" style="display:none;position:absolute;top:calc(100% + 6px);right:0;background:var(--s1);border:1px solid var(--bd2);border-radius:10px;padding:6px;z-index:200;min-width:150px;box-shadow:0 8px 24px rgba(0,0,0,.4);">
+      <div style="font-size:10px;color:var(--mu);font-weight:700;letter-spacing:.5px;text-transform:uppercase;padding:4px 8px 6px;">Moeda</div>
+    </div>
+  </div>
   <button class="hdr-btn btn-ghost" onclick="abrirCats()">🏷️ Categorias</button>
   <button class="hdr-btn btn-ghost" onclick="abrirCopiarMes()">📋 Copiar mês</button>
   <button class="hdr-btn btn-add" onclick="abrirModal()">＋ Despesa</button>
@@ -291,6 +300,22 @@ input,select,textarea,button{font-family:'DM Sans',sans-serif;}
 
 <script>
 const STORE = 'financas_v2';
+const MOEDA_STORE = 'financas_moeda_v1';
+
+const MOEDAS = {
+  BRL: { simbolo: 'R$', locale: 'pt-BR', currency: 'BRL', label: 'Real (R$)',   flag: '🇧🇷' },
+  USD: { simbolo: '$',  locale: 'en-US', currency: 'USD', label: 'Dólar ($)',   flag: '🇺🇸' },
+  EUR: { simbolo: '€',  locale: 'de-DE', currency: 'EUR', label: 'Euro (€)',    flag: '🇪🇺' },
+};
+
+let moedaAtual = 'BRL';
+
+function loadMoeda(){
+  try{ moedaAtual = localStorage.getItem(MOEDA_STORE)||'BRL'; }catch(e){}
+}
+function saveMoeda(){
+  try{ localStorage.setItem(MOEDA_STORE, moedaAtual); }catch(e){}
+}
 const STORE_CATS = 'financas_cats_v1';
 const MESES = ['Janeiro','Fevereiro','Março','Abril','Maio','Junho','Julho','Agosto','Setembro','Outubro','Novembro','Dezembro'];
 
@@ -332,8 +357,23 @@ function save(){
 // ── HELPERS ────────────────────────────────────────────────────
 function mesKey(){ return `${ano}-${String(mes+1).padStart(2,'0')}`; }
 function getDesp(){ return dados[mesKey()]||[]; }
-function fmtBRL(v){ return new Intl.NumberFormat('pt-BR',{style:'currency',currency:'BRL'}).format(v||0); }
-function parseBRL(s){ return parseFloat(String(s||'').replace(/[R$\s.]/g,'').replace(',','.'))||0; }
+function fmtBRL(v){
+  const m = MOEDAS[moedaAtual]||MOEDAS.BRL;
+  return new Intl.NumberFormat(m.locale,{style:'currency',currency:m.currency}).format(v||0);
+}
+function parseBRL(s){
+  // Remove currency symbols and spaces, handle both . and , as decimal
+  let str = String(s||'').replace(/[R$€£\s]/g,'').replace(/ /g,'');
+  // If has both . and ,: the last one is decimal separator
+  if(str.indexOf('.')>-1 && str.indexOf(',')>-1){
+    // e.g. 1.234,56 → remove dots → 1234.56
+    if(str.lastIndexOf(',')>str.lastIndexOf('.')) str=str.replace(/\./g,'').replace(',','.');
+    else str=str.replace(/,/g,'');
+  } else {
+    str=str.replace(',','.');
+  }
+  return parseFloat(str)||0;
+}
 function fmtNum(v){ return new Intl.NumberFormat('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2}).format(v||0); }
 function fmtDate(d){ if(!d)return'—'; const[y,m,day]=d.split('-'); return`${day}/${m}/${y}`; }
 function esc(s){ return(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
@@ -609,6 +649,52 @@ function addCat(){
 function resetCats(){
   if(!confirm('Restaurar categorias padrão?')) return;
   cats=[...CATS_DEFAULT]; saveCats(); renderCatsList();
+}
+
+// ── MOEDA ─────────────────────────────────────────────────────
+function toggleMoedaMenu(){
+  const menu = document.getElementById('moedaMenu');
+  const isOpen = menu.style.display !== 'none';
+  // Close on click outside
+  if(!isOpen){
+    // Populate menu items
+    menu.innerHTML = '<div style="font-size:10px;color:var(--mu);font-weight:700;letter-spacing:.5px;text-transform:uppercase;padding:4px 8px 6px;">Moeda</div>' +
+      Object.entries(MOEDAS).map(([key,m])=>`
+        <button onclick="setMoeda('${key}')" style="
+          display:flex;align-items:center;gap:8px;width:100%;
+          background:${moedaAtual===key?'var(--acc)':'transparent'};
+          border:none;border-radius:6px;padding:7px 10px;cursor:pointer;
+          color:${moedaAtual===key?'#fff':'var(--tx)'};font-size:13px;
+          font-family:inherit;font-weight:${moedaAtual===key?700:400};
+        ">
+          <span>${m.flag}</span>
+          <span>${m.label}</span>
+          ${moedaAtual===key?'<span style="margin-left:auto;font-size:10px;">✓</span>':''}
+        </button>`
+      ).join('');
+    menu.style.display = 'block';
+    setTimeout(()=>document.addEventListener('click', closeMoedaMenu, {once:true}), 50);
+  } else {
+    menu.style.display = 'none';
+  }
+}
+function closeMoedaMenu(e){
+  const menu = document.getElementById('moedaMenu');
+  if(menu && !menu.contains(e.target)) menu.style.display='none';
+}
+function setMoeda(key){
+  moedaAtual = key;
+  saveMoeda();
+  const m = MOEDAS[key];
+  document.getElementById('moedaFlag').textContent = m.flag;
+  document.getElementById('moedaLabel').textContent = m.label;
+  document.getElementById('moedaMenu').style.display = 'none';
+  render(); // re-render with new currency
+}
+function initMoedaBtn(){
+  const m = MOEDAS[moedaAtual]||MOEDAS.BRL;
+  document.getElementById('moedaFlag').textContent = m.flag;
+  document.getElementById('moedaLabel').textContent = m.label;
 }
 
 // ── INIT ──────────────────────────────────────────────────────
